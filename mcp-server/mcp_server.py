@@ -190,6 +190,111 @@ TOOLS: list[Tool] = [
             "required": ["category"],
         },
     ),
+    # Transaction tools
+    Tool(
+        name="create_transaction",
+        description="Create a new financial transaction (CREDIT or DEBIT).",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "type": {"type": "string", "enum": ["CREDIT", "DEBIT"], "description": "Transaction type"},
+                "amount": {"type": "number", "description": "Transaction amount"},
+                "description": {"type": "string", "description": "Transaction description"},
+                "category": {"type": "string", "description": "Category (e.g. Salary, Groceries)"},
+                "transaction_date": {"type": "string", "description": "Date in yyyy-MM-dd format"},
+                "counterparty": {"type": "string", "description": "Other party in the transaction"},
+                "account_id": {"type": "string", "description": "Account identifier"},
+                "currency": {"type": "string", "description": "Currency code (default USD)"},
+            },
+            "required": ["type", "amount", "description", "category", "transaction_date"],
+        },
+    ),
+    Tool(
+        name="list_transactions",
+        description="List all transactions.",
+        inputSchema={"type": "object", "properties": {}},
+    ),
+    Tool(
+        name="get_transaction",
+        description="Get a single transaction by ID.",
+        inputSchema={
+            "type": "object",
+            "properties": {"transaction_id": {"type": "integer", "description": "Transaction ID"}},
+            "required": ["transaction_id"],
+        },
+    ),
+    Tool(
+        name="get_transactions_by_date",
+        description="Get all transactions on a specific date.",
+        inputSchema={
+            "type": "object",
+            "properties": {"date": {"type": "string", "description": "Date in yyyy-MM-dd format"}},
+            "required": ["date"],
+        },
+    ),
+    Tool(
+        name="get_transactions_by_range",
+        description="Get transactions within a date range.",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "start_date": {"type": "string", "description": "Start date yyyy-MM-dd"},
+                "end_date": {"type": "string", "description": "End date yyyy-MM-dd"},
+            },
+            "required": ["start_date", "end_date"],
+        },
+    ),
+    Tool(
+        name="get_transactions_by_type",
+        description="Get all CREDIT or all DEBIT transactions.",
+        inputSchema={
+            "type": "object",
+            "properties": {"type": {"type": "string", "enum": ["CREDIT", "DEBIT"]}},
+            "required": ["type"],
+        },
+    ),
+    Tool(
+        name="search_transactions",
+        description="Search transactions by keyword in description or counterparty.",
+        inputSchema={
+            "type": "object",
+            "properties": {"keyword": {"type": "string", "description": "Search keyword"}},
+            "required": ["keyword"],
+        },
+    ),
+    Tool(
+        name="get_transaction_summary",
+        description="Get total credit/debit summary for a date range.",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "start_date": {"type": "string", "description": "Start date yyyy-MM-dd"},
+                "end_date": {"type": "string", "description": "End date yyyy-MM-dd"},
+            },
+            "required": ["start_date", "end_date"],
+        },
+    ),
+    Tool(
+        name="get_monthly_summary",
+        description="Get total credit/debit summary for a specific month.",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "year": {"type": "integer", "description": "Year (e.g. 2025)"},
+                "month": {"type": "integer", "description": "Month (1-12)"},
+            },
+            "required": ["year", "month"],
+        },
+    ),
+    Tool(
+        name="get_yearly_summary",
+        description="Get total credit/debit summary for a full year.",
+        inputSchema={
+            "type": "object",
+            "properties": {"year": {"type": "integer", "description": "Year (e.g. 2025)"}},
+            "required": ["year"],
+        },
+    ),
 ]
 
 
@@ -238,6 +343,30 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
                 return _json_result(client.search_articles(arguments["keyword"]))
             case "get_articles_by_category":
                 return _json_result(client.get_articles_by_category(arguments["category"]))
+            # Transactions
+            case "create_transaction":
+                return _json_result(client.create_transaction(**arguments))
+            case "list_transactions":
+                return _json_result(client.list_transactions())
+            case "get_transaction":
+                return _json_result(client.get_transaction(arguments["transaction_id"]))
+            case "get_transactions_by_date":
+                return _json_result(client.get_transactions_by_date(arguments["date"]))
+            case "get_transactions_by_range":
+                return _json_result(client.get_transactions_by_range(
+                    arguments["start_date"], arguments["end_date"]))
+            case "get_transactions_by_type":
+                return _json_result(client.get_transactions_by_type(arguments["type"]))
+            case "search_transactions":
+                return _json_result(client.search_transactions(arguments["keyword"]))
+            case "get_transaction_summary":
+                return _json_result(client.get_transaction_summary(
+                    arguments["start_date"], arguments["end_date"]))
+            case "get_monthly_summary":
+                return _json_result(client.get_monthly_summary(
+                    arguments["year"], arguments["month"]))
+            case "get_yearly_summary":
+                return _json_result(client.get_yearly_summary(arguments["year"]))
             case _:
                 return [TextContent(type="text", text=f"Unknown tool: {name}")]
     except Exception as e:

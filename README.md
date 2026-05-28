@@ -2,9 +2,9 @@
 
 A production-ready reference implementation of a **multi-agent AI system** that combines:
 
-1. **Java Spring Boot REST API** — Task & knowledge management backend (H2 in-memory DB)
-2. **MCP Tool Server** — Exposes the API as Model Context Protocol tools
-3. **Google ADK Multi-Agent System** — Orchestrator + 3 sub-agents with memory, caching, and tool context
+1. **Java Spring Boot REST API** — Task, knowledge & transaction management backend (H2 in-memory DB)
+2. **MCP Tool Server** — Exposes the API as Model Context Protocol tools (28 tools)
+3. **Google ADK Multi-Agent System** — Orchestrator + 4 sub-agents with multi-turn conversation support, memory, caching, and tool context
 
 ---
 
@@ -18,14 +18,14 @@ A production-ready reference implementation of a **multi-agent AI system** that 
                              ▼
 ┌──────────────────────────────────────────────────────────────┐
 │               Root Orchestrator Agent (Supervisor)            │
-│               ┌─────────────┬──────────────┐                 │
-│               ▼             ▼              ▼                 │
-│        ┌────────────┐ ┌───────────┐ ┌───────────┐           │
-│        │   Task      │ │ Knowledge │ │  Analyst  │           │
-│        │  Manager    │ │  Expert   │ │           │           │
-│        └─────┬──────┘ └─────┬─────┘ └─────┬─────┘           │
-│              │              │              │                 │
-│              └──────────────┼──────────────┘                 │
+│          ┌──────────┬────────────┬──────────────┐            │
+│          ▼          ▼            ▼              ▼            │
+│   ┌────────────┐ ┌────────┐ ┌───────────┐ ┌───────────┐    │
+│   │Transaction │ │  Task  │ │ Knowledge │ │  Analyst  │    │
+│   │  Manager   │ │Manager │ │  Expert   │ │           │    │
+│   └─────┬──────┘ └───┬────┘ └─────┬─────┘ └─────┬─────┘    │
+│         │            │            │              │          │
+│         └────────────┴────────────┴──────────────┘          │
 │                             │                                │
 │              Tool Context + Session State                     │
 │              (Short-Term Memory + Context Cache)              │
@@ -45,23 +45,24 @@ A production-ready reference implementation of a **multi-agent AI system** that 
 
 ### 1. Spring Boot REST API (`spring-api/`)
 
-Full CRUD API for tasks, projects, and knowledge articles.
+Full CRUD API for tasks, projects, knowledge articles, and financial transactions.
 
 | Resource | Endpoints |
 |----------|-----------|
 | Tasks | `POST/GET/PUT/DELETE /api/tasks`, `/api/tasks/search`, `/api/tasks/status/{s}`, `/api/tasks/stats` |
 | Projects | `POST/GET/PUT/DELETE /api/projects` |
 | Knowledge | `POST/GET/PUT/DELETE /api/knowledge`, `/api/knowledge/search`, `/api/knowledge/category/{c}` |
+| Transactions | `POST/GET/DELETE /api/transactions`, `/api/transactions/date/{d}`, `/api/transactions/range`, `/api/transactions/type/{t}`, `/api/transactions/search`, `/api/transactions/summary`, `/api/transactions/summary/monthly/{y}/{m}`, `/api/transactions/summary/yearly/{y}` |
 
 **Tech:** Java 17, Spring Boot 3.3, Spring Data JPA, H2, Bean Validation.
 
 ### 2. MCP Tool Server (`mcp-server/`)
 
-Exposes all API endpoints as **18 MCP tools** consumable by any MCP-compatible AI agent.
+Exposes all API endpoints as **28 MCP tools** consumable by any MCP-compatible AI agent.
 
 Supports **stdio** (default) and **SSE** transports.
 
-**Tools:** `create_task`, `list_tasks`, `get_task`, `update_task`, `delete_task`, `search_tasks`, `get_tasks_by_status`, `get_task_stats`, `create_project`, `list_projects`, `get_project`, `create_article`, `list_articles`, `get_article`, `search_articles`, `get_articles_by_category`
+**Tools include:** `create_task`, `list_tasks`, `update_task`, `search_tasks`, `get_task_stats`, `create_project`, `list_projects`, `create_article`, `search_articles`, `create_transaction`, `list_transactions`, `get_transaction`, `get_transactions_by_date`, `get_transactions_by_range`, `get_transactions_by_type`, `search_transactions`, `get_transaction_summary`, `get_monthly_summary`, `get_yearly_summary`, and more.
 
 ### 3. Google ADK Agent System (`adk-agent/`)
 
@@ -69,7 +70,8 @@ Multi-agent hierarchy powered by Google ADK:
 
 | Agent | Role | Tools |
 |-------|------|-------|
-| **root_agent** (Orchestrator) | Routes requests to sub-agents | — |
+| **root_agent** (Orchestrator) | Routes requests to sub-agents, multi-turn context | — |
+| **transaction_manager** | Financial transactions with multi-turn conversation | 10 tools |
 | **task_manager** | Task & project CRUD | 11 tools |
 | **knowledge_expert** | Knowledge base management | 5 tools |
 | **analyst** | Cross-domain analytics | 5 tools |
@@ -123,6 +125,48 @@ Session End
   └── Persist any new user preferences
   └── Short-Term Memory + Context Cache discarded
 ```
+
+---
+
+## Multi-Turn Conversation Support
+
+The system is designed for natural multi-turn conversations where users can drill down from overviews to specifics without repeating context.
+
+### How It Works
+
+Each tool writes structured metadata to `session.state` via `ToolContext`:
+
+| State Key | Purpose | Example |
+|-----------|---------|---------|
+| `last_transactions` | Most recently fetched transaction list | Used when user says "show details for the first one" |
+| `transaction_date_context` | Current date/range being explored | Used when user says "what about that month?" |
+| `transaction_summary` | Latest credit/debit summary | Used when user asks "break it down by category" |
+| `last_transaction_query` | Query metadata (type, filters, count) | Helps agent understand what user saw last |
+| `transaction_turn_count` | Number of transaction-related turns | Tracks conversation depth |
+
+### Conversation Flow
+
+```
+Turn 1: "Show my transactions"
+  → list_all_transactions()
+  → state["last_transactions"] = [30 transactions]
+  → state["last_transaction_query"] = {type: "list_all", count: 30}
+
+Turn 2: "Show details for May 15th"
+  → get_transactions_by_date("2025-05-15")
+  → state["last_transactions"] = [2 transactions on that date]
+  → state["transaction_date_context"] = {type: "single_date", date: "2025-05-15"}
+
+Turn 3: "What's the total credit/debit for this month?"
+  → get_monthly_transaction_summary(2025, 5)
+  → state["transaction_summary"] = {totalCredit: 10700, totalDebit: 2607.28, ...}
+
+Turn 4: "And for the full year?"
+  → get_yearly_transaction_summary(2025)  # uses year from date context
+  → state["transaction_summary"] = {totalCredit: 25900, ...}
+```
+
+The root orchestrator checks `last_transaction_query` and `transaction_date_context` to route follow-up questions to the correct sub-agent without the user needing to re-specify the domain.
 
 ---
 
@@ -219,9 +263,50 @@ python main.py
 
 ### 4. Chat with the Agent
 
+#### Multi-Turn Transaction Conversation (Primary Use Case)
+
+```
+You: Show my transactions
+Agent: Here are your 30 transactions:
+       | Date       | Type   | Amount    | Description          | Counterparty    |
+       |------------|--------|-----------|----------------------|-----------------|
+       | 2025-05-27 | DEBIT  | $28.50    | Coffee shop          | Starbucks       |
+       | 2025-05-25 | CREDIT | $300.00   | Bonus payout         | Acme Corp       |
+       | 2025-05-25 | DEBIT  | $49.99    | Gym membership       | Planet Fitness  |
+       | ...        | ...    | ...       | ...                  | ...             |
+       Would you like to see details for a specific date or a monthly summary?
+
+You: Show me the transactions on May 15th
+Agent: Found 2 transactions on 2025-05-15:
+       | Type   | Amount  | Description    | Counterparty   |
+       |--------|---------|----------------|----------------|
+       | DEBIT  | $200.00 | Car insurance  | Geico          |
+       | DEBIT  | $95.00  | Dinner out     | Italian Bistro |
+       Total spent on May 15th: $295.00
+
+You: What's my total credit and debit for May?
+Agent: Summary for May 2025:
+       Total Credit: $10,700.00
+       Total Debit:  $2,607.28
+       Net Balance:  +$8,092.72
+
+       Top spending categories:
+       - Housing: $1,200.00
+       - Travel: $500.00
+       - Groceries: $195.50
+
+You: How about for the full year?
+Agent: Summary for 2025:
+       Total Credit: $25,900.00
+       Total Debit:  $5,652.28
+       Net Balance:  +$20,247.72
+```
+
+#### Task & Project Management
+
 ```
 You: Create a project called "Website Redesign"
-Agent: I've created the project "Website Redesign" (ID: 1). Would you like to add tasks to it?
+Agent: I've created the project "Website Redesign" (ID: 1).
 
 You: Add three tasks: Design mockups, Implement frontend, Write tests
 Agent: Done! I've created 3 tasks in the Website Redesign project...
@@ -230,12 +315,6 @@ You: Show me a project report
 Agent: Here's the report for Website Redesign:
        - Total tasks: 3, All in TODO status
        - Completion rate: 0%
-       ...
-
-You: memory
---- Short-Term Memory ---
-  [tasks] {'recent': [{'id': 1}, {'id': 2}, {'id': 3}]}
---- End ---
 ```
 
 ---
@@ -247,14 +326,15 @@ You: memory
 │   ├── pom.xml
 │   └── src/main/java/com/example/api/
 │       ├── ApiApplication.java
-│       ├── controller/             # REST controllers
-│       ├── dto/                    # Request DTOs
-│       ├── model/                  # JPA entities
-│       ├── repository/             # Spring Data repositories
-│       └── service/                # Business logic
+│       ├── config/DataSeeder.java   # Seeds 30 sample transactions
+│       ├── controller/             # REST controllers (incl. TransactionController)
+│       ├── dto/                    # Request DTOs (incl. TransactionDTO)
+│       ├── model/                  # JPA entities (incl. Transaction)
+│       ├── repository/             # Spring Data repositories (incl. TransactionRepository)
+│       └── service/                # Business logic (incl. TransactionService)
 ├── mcp-server/                     # MCP Tool Server
 │   ├── api_client.py               # HTTP client for Spring API
-│   ├── mcp_server.py               # MCP server with 18 tools
+│   ├── mcp_server.py               # MCP server with 28 tools
 │   └── requirements.txt
 ├── adk-agent/                      # Google ADK Multi-Agent System
 │   ├── main.py                     # Interactive CLI runner
@@ -263,10 +343,12 @@ You: memory
 │   │   ├── __init__.py             # Exports root_agent
 │   │   ├── root_agent.py           # Orchestrator / Supervisor
 │   │   ├── sub_agents/
+│   │   │   ├── transaction_agent.py  # Multi-turn transaction conversations
 │   │   │   ├── task_manager_agent.py
 │   │   │   ├── knowledge_expert_agent.py
 │   │   │   └── analyst_agent.py
 │   │   ├── tools/
+│   │   │   ├── transaction_tools.py # Transaction tools with session state
 │   │   │   ├── task_tools.py       # Task CRUD with ToolContext
 │   │   │   ├── knowledge_tools.py  # Knowledge base tools
 │   │   │   ├── project_tools.py    # Project management tools

@@ -118,3 +118,72 @@ class ApiClient:
         resp = self._client.get(f"/api/knowledge/category/{category}")
         resp.raise_for_status()
         return resp.json()
+
+    # ── Transactions ───────────────────────────────────────────────────
+
+    def create_transaction(self, type: str, amount: float, description: str,
+                           category: str, transaction_date: str,
+                           counterparty: str = "", account_id: str = "",
+                           currency: str = "USD") -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "type": type, "amount": amount, "description": description,
+            "category": category, "transactionDate": transaction_date,
+            "currency": currency,
+        }
+        if counterparty:
+            payload["counterparty"] = counterparty
+        if account_id:
+            payload["accountId"] = account_id
+        resp = self._client.post("/api/transactions", json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
+    def list_transactions(self) -> list[dict[str, Any]]:
+        resp = self._client.get("/api/transactions")
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_transaction(self, transaction_id: int) -> dict[str, Any]:
+        resp = self._client.get(f"/api/transactions/{transaction_id}")
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_transactions_by_date(self, date: str) -> list[dict[str, Any]]:
+        resp = self._client.get(f"/api/transactions/date/{date}")
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_transactions_by_range(self, start_date: str,
+                                   end_date: str) -> list[dict[str, Any]]:
+        resp = self._client.get("/api/transactions/range",
+                                params={"startDate": start_date, "endDate": end_date})
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_transactions_by_type(self, type: str) -> list[dict[str, Any]]:
+        resp = self._client.get(f"/api/transactions/type/{type.upper()}")
+        resp.raise_for_status()
+        return resp.json()
+
+    def search_transactions(self, keyword: str) -> list[dict[str, Any]]:
+        resp = self._client.get("/api/transactions/search",
+                                params={"keyword": keyword})
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_transaction_summary(self, start_date: str,
+                                 end_date: str) -> dict[str, Any]:
+        resp = self._client.get("/api/transactions/summary",
+                                params={"startDate": start_date, "endDate": end_date})
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_monthly_summary(self, year: int, month: int) -> dict[str, Any]:
+        resp = self._client.get(f"/api/transactions/summary/monthly/{year}/{month}")
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_yearly_summary(self, year: int) -> dict[str, Any]:
+        resp = self._client.get(f"/api/transactions/summary/yearly/{year}")
+        resp.raise_for_status()
+        return resp.json()
